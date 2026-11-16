@@ -60,6 +60,7 @@ def detect_subtype(text: str, rel_dir: str) -> DocSubtype:
 _MAIN_SECTION_RE = re.compile(
     r"^(?:#{1,3}\s+)?(?:\*{1,2}|`)?\d{1,2}(?:\*{1,2}|`)?[.\s]*[\[一-鿿（\(]"
 )
+_ENGLISH_SCOPE_RE = re.compile(r"^(?:#{1,3}\s*)?1\s*Scope\b", re.IGNORECASE)
 
 # State Grid management rules use Chinese chapter/article numbering instead of
 # GB-style numeric sections. PDF extraction often places an entire page on one
@@ -165,6 +166,11 @@ def _find_first_main_section(lines: list[str]) -> int:
     """Index of first numbered main section like '1   范围'. Returns -1 if absent."""
     for i, line in enumerate(lines):
         if _MAIN_SECTION_RE.match(line.strip()):
+            return i
+    # English editions may repeat "1 Scope" in the contents; the final one
+    # starts the body rather than the table of contents.
+    for i in range(len(lines) - 1, -1, -1):
+        if _ENGLISH_SCOPE_RE.match(lines[i].strip()):
             return i
     return -1
 

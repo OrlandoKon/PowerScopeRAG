@@ -6,12 +6,14 @@
 
 ## 知识库内容
 
+以下为 2026-11-02 已完成入库批次的统计基线；后续增量导入的实时数量以首页看板或 `GET /dashboard-data` 为准。
+
 | 类别 | 数量 | 说明 |
 |------|------|------|
-| 行业标准（regulation） | 104 份 / 7418 个分块 | 判断阈值、技术要求与操作依据 |
+| 行业标准（regulation） | 159 份 / 11793 个分块 | 判断阈值、技术要求与操作依据 |
 | 期刊与参考资料（journal） | 23 份 / 412 个分块 | 配网故障、低电压、分布式电源等研究 |
 | 学位论文（thesis） | 4 份 / 649 个分块 | 配电网运行与故障分析研究 |
-| **知识文档合计** | **131 份 / 8479 个分块** | 标准、规程和研究资料统一检索 |
+| **知识文档合计** | **186 份 / 12854 个分块** | 标准、规程和研究资料统一检索 |
 | 历史案例库 | 34 条结构化案例 | 停电现象、处置过程与原因判定 |
 
 ---
@@ -86,6 +88,37 @@ python pipeline/convert.py --file doc/inbox/regulations/GB50054.pdf
 ```
 
 支持格式：`.pdf`（pymupdf4llm）、`.docx`（python-docx）、`.txt`（自动识别编号标题）、`.md`（直接复制）。
+
+### 图片标准增量入库
+
+`pdf.7z` 中的图片标准先按标准编号和年份与现有文档去重，同一编号有多份图片时保留页数最多的一份。首次创建清单：
+
+```bash
+python pipeline/filter_regulation_image_archive.py --dry-run
+python pipeline/filter_regulation_image_archive.py
+```
+
+筛选后的原图保存在 `doc/inbox/regulations_images_unique/`，清单保存在 `data/regulation_image_dedup_report.json`。同一批次续跑时复用原清单，不要重新执行去重覆盖它。
+
+```bash
+# 可选：先对固定的五份标准做 OCR 抽检
+python tests/ocr_image_quality_sample.py
+
+# 校验全部原图是否齐全，不写入索引
+python pipeline/ingest_image_regulations.py --dry-run
+
+# 使用本地 GPU 向量化；中断后重复此命令即可续跑
+POWERSCOPE_DEVICE=cuda HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 \
+python pipeline/ingest_image_regulations.py --workers 6 --batch-docs 5
+```
+
+RapidOCR 逐页保存识别结果，清洗、切片后以独立子进程更新普通和结构化向量集合，两者成功后才提交 `data/chunks.jsonl`。索引子进程失败会重试，恢复时跳过已存在的切片；原图与未提交批次均保留。该流程不调用付费模型 API。
+
+若已有集合在 `count()` 或 `get()` 时持续触发原生崩溃，需先备份并恢复该集合的底层索引，不能依靠重复启动导入任务修复。
+
+进度记录位于 `data/regulation_image_import_report.json`；只有 `status` 为 `completed` 且 `already_indexed` 等于 `selected_standards` 才表示本批次完整入库。`completed_with_skips` 表示仍有需处理的文档。脚本全部完成后自动重启 API，使内存中的检索缓存刷新。
+
+OCR 文本保留原图目录信息，但当前不重建表格行列；关键数值、单位和复杂表格仍需结合原图核对。原始资料、OCR 缓存、索引和报告均不上传 Git。
 
 ### 构建历史案例库
 
@@ -206,6 +239,14 @@ python pipeline/retrieve.py "台区低电压原因" 5 journal
 
 服务由 systemd 管理，开机自启，崩溃自动重启。
 
+本机服务的向量化和精排模型绑定 RTX A2000。GPU 绑定保存在本机的 `/etc/systemd/system/powerscoperag.service.d/gpu.conf`，不需要修改检索代码。其他机器可通过 systemd override 设置 `CUDA_VISIBLE_DEVICES` 为目标 GPU 的 UUID，并设置 `POWERSCOPE_DEVICE=cuda`；UUID 可用以下命令查询：
+
+```bash
+nvidia-smi --query-gpu=index,name,uuid --format=csv
+```
+
+设备隔离后，该卡在服务进程内通常显示为 `cuda:0`，不代表使用物理 GPU 0。命令行导入任务需要单独设置相同的 `CUDA_VISIBLE_DEVICES`，不会自动继承服务的 override。
+
 ```bash
 # 查看状态
 systemctl status powerscoperag
@@ -219,3 +260,9 @@ systemctl restart powerscoperag
 # 停止服务
 systemctl stop powerscoperag
 ```
+
+### 密钥管理
+
+模型 Key 仅通过本机环境变量或受限的环境文件配置，不提交 `.env`、`key.md`、私钥或密钥备份。排查服务配置时不要直接输出完整的环境变量，以免密钥进入终端和工具历史。
+
+删除仓库文件或添加 `.gitignore` 不会清除 Git 历史中的密钥；已提交过的 Key 应先在提供方撤销，再单独安排历史清理。

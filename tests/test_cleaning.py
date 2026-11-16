@@ -120,6 +120,20 @@ GB/T 14285 继电保护和安全自动装置技术规程
         self.assertTrue(cleaned.startswith("## `1` 范围"))
         self.assertIn("继电保护设备的设计要求", cleaned)
 
+    def test_english_regulation_starts_after_contents(self):
+        text = """Cover
+Contents
+1Scope
+2Normative references
+Foreword
+1Scope
+This standard specifies protection equipment requirements.
+2Normative references
+"""
+        cleaned = clean_regulation(text)
+        self.assertTrue(cleaned.startswith("1Scope\nThis standard"))
+        self.assertNotIn("Foreword", cleaned)
+
 
 if __name__ == "__main__":
     unittest.main()

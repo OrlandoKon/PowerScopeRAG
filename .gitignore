@@ -13,6 +13,10 @@
 /tests/case_eval_cases.json
 /规章制度/
 .env
+.env.*
+!.env.example
+*.pem
+*.key
 key.md
 *-apiKey-*.csv
 aliragid.txt
