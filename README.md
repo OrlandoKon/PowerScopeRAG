@@ -1,268 +1,178 @@
-# PowerScopeRAG
+# 配电网运维 Agentic RAG 知识库
 
-面向雄安新区 400V 低压配电网停电原因分析的 Agentic RAG 知识检索服务。
+**PowerScopeRAG** 是面向雄安新区 400V 低压配电网运维与停电原因研判的 Agentic RAG 项目。系统由 LLM 规划取证任务，按需调用知识检索、文档定向检索、案例检索与数值计算工具，再根据证据缺口决定是否继续补查。
 
----
+它既可以直接回答专业问题，也可以作为停电原因分析多智能体系统的**知识与证据引擎**，返回可引用的依据、缺失信息和执行轨迹。
 
-## 知识库内容
+**484 份知识文档 · 38,422 个切片 · 34 条结构化案例 · 200 题端到端评测**
 
-以下为 2026-11-02 已完成入库批次的统计基线；后续增量导入的实时数量以首页看板或 `GET /dashboard-data` 为准。
+[评测结果与口径](res/EVALUATION.md) · [开发与部署](res/DEVELOPMENT.md) · [多智能体系统接入](res/Agentic_RAG多智能体系统接入配置.md)
 
-| 类别 | 数量 | 说明 |
-|------|------|------|
-| 行业标准（regulation） | 159 份 / 11793 个分块 | 判断阈值、技术要求与操作依据 |
-| 期刊与参考资料（journal） | 23 份 / 412 个分块 | 配网故障、低电压、分布式电源等研究 |
-| 学位论文（thesis） | 4 份 / 649 个分块 | 配电网运行与故障分析研究 |
-| **知识文档合计** | **186 份 / 12854 个分块** | 标准、规程和研究资料统一检索 |
-| 历史案例库 | 34 条结构化案例 | 停电现象、处置过程与原因判定 |
+## 解决什么问题
 
----
+配电网运维问题通常同时涉及标准条款、设备适用条件、故障机理和历史案例。找到同主题资料，并不意味着已经取得足够的判断依据：
 
-## API 地址
+- **多条件问题容易漏证据**：一次检索难以同时覆盖规范、机理、案例和数值判断。
+- **同主题文档竞争**：语义相近的论文和条款可能挤占真正能够回答问题的片段。
+- **模型容易混用条件与数值**：配变整体负载率、单相电流和电缆载流量属于不同判断对象。
+- **命中资料不等于答对问题**：需要同时评估来源命中、证据质量和最终回答。
 
+项目围绕这些问题，完成了文档处理、检索增强、Agent 编排、答案校验与评测闭环。
+
+## Agentic RAG 架构
+
+采用**单个编排 Agent + 四类受控工具**。Agent 负责规划与证据判断，工具负责检索和计算；执行状态与终止条件由程序显式管理。
+
+```mermaid
+flowchart TD
+    Q["运维问题 / 知识取证任务"] --> P["LLM 结构化任务规划"]
+    P --> S["Pydantic 校验与任务约束"]
+    S --> R{"按需选择工具"}
+    R --> K["知识检索<br/>标准规程 / 专业资料"]
+    R --> D["文档定向检索<br/>指定来源内补查"]
+    R --> H["历史案例检索"]
+    R --> C["确定性数值计算"]
+    K --> E["证据融合与编号"]
+    D --> E
+    H --> E
+    C --> E
+    E --> V["LLM 评估 + 确定性证据校验"]
+    V --> F{"是否需要补查"}
+    F -->|"存在知识缺口且未达轮数上限"| T["生成定向补查任务"]
+    T --> R
+    F -->|"证据充分 / 缺业务数据 / 达到上限"| O["返回证据、覆盖情况、冲突与缺失信息"]
+    O --> A["可选：生成答案、证据核验与锚定校订"]
 ```
-https://rag.orlando.ink
-```
 
----
+**Agent 的决策边界：** 首轮最多生成 4 个任务；默认允许 1 轮补查，可配置为 0–2 轮。普通问答优先调用一次成熟检索工具，多来源任务才拆解；已经执行过的查询和已经取得的证据会去重。缺少现场量测等业务数据时，返回缺失项，不用反复检索代替数据采集。
 
-## 接口说明
+### 四类工具
 
-对外业务接口统一为 `POST /rag`。多智能体系统默认获取结构化证据；需要RAG直接回答时设置 `generate_answer: true`。
+| 工具 | 作用 | 关键约束 |
+|---|---|---|
+| `search_knowledge` | 混合检索标准规程、专业资料或全部知识 | 保留原问题中的设备、现象与条件，按任务选择知识通道 |
+| `search_document` | 在已知来源内部查找章节与互补片段 | 首轮来源须由用户明确给出；补查来源须来自已有证据 |
+| `search_cases` | 查找历史故障现象与处置案例 | 显式需要案例时调用；区分案例类比与当前事件事实 |
+| `calculate` | 计算大小关系、比例和超限幅度 | 使用已知数值与确定性计算，不依赖 LLM 心算 |
 
-| 接口 | 用途 |
-|---|---|
-| `GET /` | 知识库状态看板 |
-| `GET /health` | 服务健康检查 |
-| `POST /rag` | Agentic RAG取证，可选生成回答 |
+工具实现见 [agentic/tools.py](agentic/tools.py)，规划与参数结构见 [agentic/planner.py](agentic/planner.py)、[agentic/schemas.py](agentic/schemas.py)。
 
-请求示例：
+### 一个取证任务
+
+以 [Agent 专项测试集](tests/agentic_eval_cases.json) 的 A001 为例：
+
+> 某 400V 台区配变负载率 70%，低压总开关过流动作。题目给定最大相电流 492.5A、电缆允许持续载流量 378A，请查找过载判断依据、相关机理和相似历史案例，并计算超限幅度。
+
+这个任务同时需要知识、案例与计算工具。系统应分别查找规范和机理证据、检索相似案例，并由计算工具得出实际电流约为允许值的 **130.29%**、超出约 **30.29%**。这些数值使用题目给定条件计算，不能迁移为其他电缆的通用阈值。
+
+是否还需在某篇文档内补查，由取得的证据决定；若缺少当前事件的关键量测或现场信息，返回缺失项，而不是直接沿用历史案例原因。
+
+## 关键实现
+
+### 1. 以任务规划驱动工具调用
+
+规划器输出结构化任务，包含目标、查询、知识通道、来源和计算参数。执行器维护任务、证据、评估与轨迹状态；每轮根据证据充分性决定结束或补查。成熟的混合检索器作为 Agent 工具按需调用，避免在 Agent 外部重复执行固定的首轮检索。
+
+实现入口：[agentic/orchestrator.py](agentic/orchestrator.py)。
+
+### 2. 标题与结构感知的混合检索
+
+以 BGE 稠密向量与 BM25 召回候选，通过 RRF 融合，再使用 Cross-Encoder 精排。文档标题、作者、类型及 H1/H2/H3 章节参与索引和排序；在文档、章节层面聚合证据，结合置信度自适应选择同源互补片段，并过滤近重复内容。
+
+实现入口：[pipeline/index_text.py](pipeline/index_text.py)、[pipeline/retrieve.py](pipeline/retrieve.py)。
+
+### 3. 证据驱动的补查与执行校验
+
+LLM 判断证据是否充分，程序进一步核对证据类型、来源、引用编号、案例核验状态和计算工具执行情况。已经找到正确文档但证据不完整时，在该来源内补查；区分“缺少知识依据”和“缺少业务数据”，避免无效循环。
+
+实现入口：[agentic/evidence_rules.py](agentic/evidence_rules.py)。
+
+### 4. 证据锚定的答案校订
+
+生成答案后，基于同一组证据核对问题对象、适用条件、数值和单位，补齐直接证据支持的子问题，删去无关背景与重复解释。校订作用于答案层，不修改检索排序。
+
+实现入口：[agentic/assembly.py](agentic/assembly.py)、[pipeline/generate.py](pipeline/generate.py)。
+
+### 5. 从来源命中走向端到端评测
+
+建立 200 题问答集，用 Hit@K、MRR 检查来源命中，用 RAGAS 五项指标检查证据与答案质量；另有 30 题 Agent 专项测试，覆盖多源取证、定向检索、计算、证据不足和冲突场景。评测使用逐题缓存和代码指纹，支持中断续跑与结果追踪。
+
+实现入口：[tests/agentic_unified_eval.py](tests/agentic_unified_eval.py)、[tests/agentic_eval.py](tests/agentic_eval.py)。
+
+## 评测结果
+
+以下为 **2026-10-20 归档的 200 题完整 Agentic RAG 问答评测**，通过 `POST /rag` 执行取证与回答。生成模型为 `deepseek-flash`。
+
+| 评测维度 | 指标 | 结果 |
+|---|---|---:|
+| 来源命中 | Hit@1 / Hit@3 / Hit@5 | **100% / 100% / 100%** |
+| 来源排序 | MRR | **1.0000** |
+| 答案有据可依 | 忠实度 Faithfulness | **96.04%** |
+| 证据精确性 | 上下文精确率 Context Precision | **93.13%** |
+| 证据完整性 | 上下文召回率 Context Recall | **97.58%** |
+| 回答切题程度 | 答案相关性 Answer Relevancy | **83.02%** |
+| 参考答案一致性 | 答案正确性 Answer Correctness | **82.40%** |
+
+Hit@K 按**来源文件**判定命中，不代表精确条款定位或停电原因诊断准确率。上述记录早于 11 月知识库扩容，不是当前 484 份文档版本的新一轮全量评测。
+
+项目还进行了单轮 RAG、商业知识库与 Agentic RAG 的归档对照，并验证过 Doc2Query 扩展。相关性扩展未带来预期提升后，优化重点转向同主题来源竞争、证据选择与回答质量，而非继续堆叠查询改写。
+
+完整指标口径、参考答案来源与结果摘要见 [评测说明](res/EVALUATION.md) 和 [机器可读摘要](res/evaluation_snapshot.json)。
+
+## 知识库规模
+
+以下为 2026-11-17 扩容完成后的本地索引统计。
+
+| 资料类型 | 文档数 | 切片数 |
+|---|---:|---:|
+| 标准规范 | 457 | 37,361 |
+| 期刊论文 | 23 | 412 |
+| 学位论文 | 4 | 649 |
+| **合计** | **484** | **38,422** |
+
+另建独立案例库，包含 **34 条结构化案例**，保留故障现象、处置过程、最终原因和来源信息。
+
+文档管线支持 PDF / DOCX / Markdown，采用类型规则清洗、章节优先与递归长度切分；扫描资料使用 OCR，并保留原始来源。完整原始 PDF、图片与向量索引不随代码仓库分发。
+
+## 接入方式
+
+统一业务接口为 `POST /rag`，支持两种输出：
+
+- **取证模式**：返回 `evidence`、`sufficient`、`coverage`、`missing_data`、`conflicts` 与可选执行轨迹，供其他 Agent 使用。
+- **问答模式**：设置 `generate_answer: true`，额外返回答案与引用来源。
+
+以下是本地部署后的取证请求示例：
 
 ```bash
-curl -X POST https://rag.orlando.ink/rag \
+curl -X POST http://localhost:8000/rag \
   -H "Content-Type: application/json" \
   -d '{
-    "query": "某400V台区全部停电，低压总开关过流动作，应该查找哪些判断依据和相似案例？",
+    "query": "某400V台区低压总开关过流动作，请查找判断依据和相似历史案例。",
     "max_follow_up_rounds": 1,
     "knowledge_top_k": 4,
     "case_top_k": 3,
-    "include_trace": false,
+    "include_trace": true,
     "generate_answer": false
   }'
 ```
 
-返回值包含 `evidence`（带编号和来源的证据）、`sufficient`（证据是否充分）、`missing_data`（待补数据）、`conflicts`（冲突）和 `coverage`（证据覆盖情况）。设置 `generate_answer: true` 时，额外返回 `answer` 和 `sources`。
+Agent 的规划和证据评估仍需调用模型，取证模式不等于免费调用。只使用本地检索时，可调用 `POST /retrieve`。完整字段与调用示例见 [接入文档](res/Agentic_RAG多智能体系统接入配置.md)。
 
-多智能体接入示例见[Agentic RAG接入配置](res/Agentic_RAG多智能体系统接入配置.md)；完整字段见[接口文档](https://rag.orlando.ink/docs)。
+## 技术栈与代码导航
 
----
+| 层次 | 技术与代码 |
+|---|---|
+| Agent 编排 | Python、Pydantic、结构化 LLM 输出；[agentic/](agentic/) |
+| 检索与存储 | BGE、BM25、RRF、Cross-Encoder、ChromaDB；[pipeline/retrieve.py](pipeline/retrieve.py) |
+| 文档处理 | PyMuPDF4LLM、RapidOCR、python-docx、LangChain 文本切分；[pipeline/](pipeline/) |
+| 答案生成 | DeepSeek、证据核验与校订；[pipeline/generate.py](pipeline/generate.py) |
+| 服务接口 | FastAPI；[api.py](api.py) |
+| 评测与测试 | Hit@K / MRR、RAGAS、工具与证据规则测试；[tests/](tests/) |
 
-## 本地开发
+## 后续方向
 
-### 环境要求
+- **更高效的 Agent 执行**：增加工具级时延、Token 与调用次数统计，优化补查和答案校订的触发条件。
+- **更严格的泛化验证**：对扩容后的知识库补做回归，增加独立业务问题与条款级证据评测。
+- **更丰富的业务工具**：探索接入量测、保护动作、拓扑和工单等只读接口，补足文本知识之外的事件证据。
 
-```bash
-conda activate PowerScopeRAG
-```
-
-### 添加新文档
-
-将原始文件（`.pdf` / `.docx` / `.txt` / `.md`）放入对应的 inbox 目录：
-
-```
-doc/inbox/regulations/   ← 行业标准、技术导则
-doc/inbox/paper/         ← 学术论文
-```
-
-然后运行转换脚本，自动输出为 Markdown：
-
-```bash
-# 增量转换（跳过已转换的文件）
-python pipeline/convert.py
-
-# 强制重新转换全部
-python pipeline/convert.py --force
-
-# 转换单个文件
-python pipeline/convert.py --file doc/inbox/regulations/GB50054.pdf
-```
-
-支持格式：`.pdf`（pymupdf4llm）、`.docx`（python-docx）、`.txt`（自动识别编号标题）、`.md`（直接复制）。
-
-### 图片标准增量入库
-
-`pdf.7z` 中的图片标准先按标准编号和年份与现有文档去重，同一编号有多份图片时保留页数最多的一份。首次创建清单：
-
-```bash
-python pipeline/filter_regulation_image_archive.py --dry-run
-python pipeline/filter_regulation_image_archive.py
-```
-
-筛选后的原图保存在 `doc/inbox/regulations_images_unique/`，清单保存在 `data/regulation_image_dedup_report.json`。同一批次续跑时复用原清单，不要重新执行去重覆盖它。
-
-```bash
-# 可选：先对固定的五份标准做 OCR 抽检
-python tests/ocr_image_quality_sample.py
-
-# 校验全部原图是否齐全，不写入索引
-python pipeline/ingest_image_regulations.py --dry-run
-
-# 使用本地 GPU 向量化；中断后重复此命令即可续跑
-POWERSCOPE_DEVICE=cuda HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 \
-python pipeline/ingest_image_regulations.py --workers 6 --batch-docs 5
-```
-
-RapidOCR 逐页保存识别结果，清洗、切片后以独立子进程更新普通和结构化向量集合，两者成功后才提交 `data/chunks.jsonl`。索引子进程失败会重试，恢复时跳过已存在的切片；原图与未提交批次均保留。该流程不调用付费模型 API。
-
-若已有集合在 `count()` 或 `get()` 时持续触发原生崩溃，需先备份并恢复该集合的底层索引，不能依靠重复启动导入任务修复。
-
-进度记录位于 `data/regulation_image_import_report.json`；只有 `status` 为 `completed` 且 `already_indexed` 等于 `selected_standards` 才表示本批次完整入库。`completed_with_skips` 表示仍有需处理的文档。脚本全部完成后自动重启 API，使内存中的检索缓存刷新。
-
-OCR 文本保留原图目录信息，但当前不重建表格行列；关键数值、单位和复杂表格仍需结合原图核对。原始资料、OCR 缓存、索引和报告均不上传 Git。
-
-### 构建历史案例库
-
-`doc/cases/raw/` 保存案例与停电事件的原始资料，不进入通用知识文档转换流程。其中 `配网故障分析.docx` 按三级原因编号拆成独立案例，`停电分析0609.xlsx` 保留为原始停电分析数据。每条结构化案例包含触发条件、观测现象、停电范围、最终原因、处置过程和核验状态。
-
-```bash
-# 1. 解析 DOCX；未核验案例不会进入评测集
-python pipeline/case_ingest.py --export-eval
-
-# 2. 构建独立案例向量集合 powerscoperag_cases
-python pipeline/embed.py --cases --reset
-
-# 3. 同时查看主知识库证据和相似案例
-python pipeline/retrieve.py "高温期间配变过载保护跳闸" 5 "" with-cases
-```
-
-专家确认案例后，在 `data/cases.jsonl` 中将对应记录的 `verification_status` 设为 `已确认`，并将 `evaluation_eligible` 设为 `true`，再单独导出评测数据：
-
-```bash
-python pipeline/case_ingest.py --eval-only
-```
-
-评测输入 `diagnostic_input` 只包含事件条件、观测量和停电范围，不包含最终原因与处置结果。导出的每个样本还带有 `exclude_case_ids`，评测检索时必须排除当前案例，防止通过检索原案例直接得到答案。
-
-### 重新构建知识库
-
-```bash
-# 0. 格式转换（有新文档时执行）
-python pipeline/convert.py
-
-# 1. 清洗文档
-python pipeline/clean.py
-
-# 2. 语义分块
-python pipeline/chunk.py
-
-# 3. 向量化并写入向量库
-python pipeline/embed.py
-
-# 重新索引（清空后重建）
-python pipeline/embed.py --reset
-```
-
-### 标题与层级感知检索
-
-增强索引将文档标题、作者、文档类型和 H1/H2/H3 章节路径与正文共同用于向量化、BM25 和交叉编码精排。层级模式进一步聚合文档与章节得分，并根据文档置信度自适应选择 2 至 4 个同源互补片段，同时过滤近重复内容。API 默认使用 `hybrid+rerank+hierarchical`；可通过 `POWERSCOPE_RETRIEVAL_MODE=hybrid+rerank` 回滚，原索引和行为保持不变。
-
-```bash
-# 构建独立增强索引，不覆盖现有基线 collection
-python pipeline/embed.py --structured --reset
-
-# 仅验证标题与结构参与检索
-python tests/eval.py --mode hybrid+rerank+structured --top-k 5
-
-# 叠加文档/章节聚合与自适应证据选择
-python tests/eval.py --mode hybrid+rerank+hierarchical --top-k 5
-```
-
-### Doc2Query 扩展索引（可选）
-
-Doc2Query 用于离线生成“每个 chunk 可能回答的问题”，缓解用户查询与标准条文/论文陈述句之间的表达差异。生成阶段会做基础质量过滤，并可通过全库检索回测过滤泛化、重复或指向性不强的问题。
-
-```bash
-# 1. 生成候选问题 + 标准答案，并做全库回测过滤（默认使用 hybrid 快速回测）
-python pipeline/doc2query.py --resume
-
-# 调试时可先只跑少量 chunk
-python pipeline/doc2query.py --limit 20 --resume
-
-# 如需更严格但更慢的回测，可抽样使用 rerank
-python pipeline/doc2query.py --limit 20 --resume --force --backcheck-mode hybrid+rerank
-
-# 2. 构建 doc2query 专用向量索引
-python pipeline/embed.py --doc2query --reset
-
-# 3. 使用扩展索引评测
-python tests/eval.py --mode hybrid+rerank+doc2query --top-k 5
-```
-
-输出文件：
-
-| 文件 | 说明 |
-|------|------|
-| `data/doc2query.jsonl` | 每个 chunk 的生成问题、标准答案、过滤原因和回测结果 |
-| `data/chunks_doc2query.jsonl` | 带 `indexed_content` 的扩展 chunks，用于构建 doc2query 索引 |
-
-### 检索质量评测
-
-```bash
-# 评测全部 200 题
-python tests/eval.py
-
-# 只测指定题目
-python tests/eval.py --ids Q01 Q06 Q07
-
-# 调整检索数量
-python tests/eval.py --top-k 10
-```
-
-评测报告保存在 `tests/reports/report_YYYYMMDD_HHMMSS.md`。
-
-### 本地启动 API
-
-```bash
-uvicorn api:app --host "::" --port 8000
-```
-
-### 命令行检索测试
-
-```bash
-python pipeline/retrieve.py "供电电压偏差限值" 5
-python pipeline/retrieve.py "台区低电压原因" 5 journal
-```
-
----
-
-## 服务管理
-
-服务由 systemd 管理，开机自启，崩溃自动重启。
-
-本机服务的向量化和精排模型绑定 RTX A2000。GPU 绑定保存在本机的 `/etc/systemd/system/powerscoperag.service.d/gpu.conf`，不需要修改检索代码。其他机器可通过 systemd override 设置 `CUDA_VISIBLE_DEVICES` 为目标 GPU 的 UUID，并设置 `POWERSCOPE_DEVICE=cuda`；UUID 可用以下命令查询：
-
-```bash
-nvidia-smi --query-gpu=index,name,uuid --format=csv
-```
-
-设备隔离后，该卡在服务进程内通常显示为 `cuda:0`，不代表使用物理 GPU 0。命令行导入任务需要单独设置相同的 `CUDA_VISIBLE_DEVICES`，不会自动继承服务的 override。
-
-```bash
-# 查看状态
-systemctl status powerscoperag
-
-# 查看实时日志
-journalctl -u powerscoperag -f
-
-# 重启服务
-systemctl restart powerscoperag
-
-# 停止服务
-systemctl stop powerscoperag
-```
-
-### 密钥管理
-
-模型 Key 仅通过本机环境变量或受限的环境文件配置，不提交 `.env`、`key.md`、私钥或密钥备份。排查服务配置时不要直接输出完整的环境变量，以免密钥进入终端和工具历史。
-
-删除仓库文件或添加 `.gitignore` 不会清除 Git 历史中的密钥；已提交过的 Key 应先在提供方撤销，再单独安排历史清理。
+本地运行、数据准备、索引构建与服务管理说明已移至 [开发与部署文档](res/DEVELOPMENT.md)。

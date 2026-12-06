@@ -1,0 +1,28 @@
+{
+  "evaluation_id": "agentic_end_to_end_20261020_195813",
+  "evaluation_date": "2026-10-20",
+  "workflow": "POST /rag with generate_answer=true",
+  "generation_model": "deepseek-flash",
+  "dataset": "tests/test_cases_with_ref.json",
+  "questions": 200,
+  "retrieval_granularity": "source_document",
+  "retrieval": {
+    "completed": 200,
+    "total": 200,
+    "hit_at_1": 1.0,
+    "hit_at_3": 1.0,
+    "hit_at_5": 1.0,
+    "mrr": 1.0,
+    "misses": []
+  },
+  "ragas": {
+    "faithfulness": 0.9604,
+    "answer_relevancy": 0.8302,
+    "context_precision": 0.9313,
+    "context_recall": 0.9758,
+    "answer_correctness": 0.824,
+    "completed": 200
+  },
+  "source_report": "tests/reports/agentic_end_to_end_20261020_195813.json",
+  "scope": "Archived evaluation before the November corpus expansion; not a new evaluation of the 484-document corpus."
+}
