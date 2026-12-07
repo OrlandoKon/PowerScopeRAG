@@ -13,4 +13,4 @@ For benchmark reproduction, pass the original question ID with `--question-id` a
 
 Use `--questions-jsonl` in place of the positional question to process ordered rows containing `id` and `question`. The process emits a JSONL result for each row and retains its D7 caches across questions.
 
-The frozen upstream base is `d8854ba7dbf081a3715052247cc4c55f087ae597`. In the 1,319-question paired confirmation, E4 averaged 6.250 seconds per question. E6 main Dense batching averaged 6.259 seconds and missed the preset faithfulness and context recall non-inferiority bounds. E4 retains its original serial task orchestration and non-streaming transport.
+The frozen upstream base is `d8854ba7dbf081a3715052247cc4c55f087ae597`. The [benchmark report](BENCHMARK.md) records E4 results and comparisons with the original Agentic workflow, E3 and E6.
