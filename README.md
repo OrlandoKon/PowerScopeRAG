@@ -77,3 +77,5 @@
 - **评测**：Hit@K · MRR · RAGAS · Agent 行为测试
 
 [Agent 实现](agentic/) · [文档与检索管线](pipeline/) · [评测与测试](tests/) · [开发部署](res/DEVELOPMENT.md) · [多智能体系统接入](res/Agentic_RAG多智能体系统接入配置.md)
+
+[E4 优化说明与 1,319 题评测对比](experiments/e4/README.md)
