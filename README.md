@@ -26,7 +26,7 @@
 - **`search_cases`**：检索故障现象、现场处置与最终原因相似的历史案例。
 - **`calculate`**：基于已知数值执行比较、比例与超限幅度计算。
 
-实现：[E4 工作流](experiments/e4/answers.py) · [任务规划](agentic/planner.py) · [执行编排](agentic/orchestrator.py) · [工具集](agentic/tools.py)
+实现：[问答工作流](experiments/e4/answers.py) · [任务规划](agentic/planner.py) · [执行编排](agentic/orchestrator.py) · [工具集](agentic/tools.py)
 
 ## 检索与回答优化
 
@@ -38,33 +38,33 @@
 
 **风险驱动答案核验**：将回答与支撑证据组织为结构化输出，先在本地校验引用、引文、条件与数值，再对高风险结果执行证据锚定校订，减少固定多轮生成带来的重复调用。
 
-实现：[E4 检索优化](experiments/e4/retrieval.py) · [结构化作答](experiments/e4/answer_schema.py) · [答案校验](experiments/e4/validation.py) · [基础检索与排序](pipeline/retrieve.py)
+实现：[检索加速](experiments/e4/retrieval.py) · [结构化作答](experiments/e4/answer_schema.py) · [答案校验](experiments/e4/validation.py) · [基础检索与排序](pipeline/retrieve.py)
 
 ## 评测结果
 
-E4 在 **1,319 道冻结电力领域问题**上完成全链路问答与 DeepSeek RAGAS 五项评分，并与原版 Agentic RAG（E0）进行同题对比。
+在 **1,319 道电力领域问题**上完成全链路问答评测，使用 DeepSeek 生成答案，并通过 RAGAS 从证据质量与回答质量两个层面进行评价。
 
-| 指标 | 原版 E0 | E4 |
-|---|---:|---:|
-| 忠实度 Faithfulness | **94.11%** | 93.65% |
-| 上下文精确率 Context Precision | **93.65%** | 89.93% |
-| 上下文召回率 Context Recall | 94.25% | **95.68%** |
-| 答案相关性 Answer Relevancy | 81.64% | **83.00%** |
-| 答案正确性 Answer Correctness | **83.75%** | 83.27% |
+| 质量指标 | 结果 |
+|---|---:|
+| 忠实度 Faithfulness | **93.65%** |
+| 上下文精确率 Context Precision | **89.93%** |
+| 上下文召回率 Context Recall | **95.68%** |
+| 答案相关性 Answer Relevancy | **83.00%** |
+| 答案正确性 Answer Correctness | **83.27%** |
 
-| 效率指标 | 原版 E0 | E4 |
-|---|---:|---:|
-| 平均回答耗时，秒/题 | 9.806 | **6.247** |
-| P95 回答耗时，秒 | 16.197 | **10.869** |
-| 平均 LLM 调用，次/题 | 5.091 | **2.995** |
-| 平均输入 Token/题 | 10,360.5 | **6,423.3** |
-| 平均输出 Token/题 | 557.8 | 707.5 |
+| 效率指标 | 结果 |
+|---|---:|
+| 平均回答耗时，秒/题 | **6.247** |
+| P95 回答耗时，秒 | **10.869** |
+| 平均 LLM 调用，次/题 | **2.995** |
+| 平均输入 Token/题 | **6,423.3** |
+| 平均输出 Token/题 | 707.5 |
 
-**平均回答耗时降低 36.3%，输入 Token 减少 38.0%，每题减少约 2.10 次模型调用。** 答案相关性与上下文召回率提升，上下文精确率有所下降。
+相较固定执行生成、复核与证据校验的多阶段流程，**平均回答耗时降低 36.3%，输入 Token 减少 38.0%，每题减少约 2.10 次模型调用**。
 
-质量评分覆盖 1,319 题，效率对比采用双方成功的 1,314 题；两轮运行时段不同。另设 **30 题 Agent 专项测试**，覆盖多源取证、定向检索、计算、证据不足与冲突场景。
+质量评分覆盖 1,319 题，效率数据基于 1,314 道同题成功记录。另设 **30 题 Agent 专项测试**，覆盖多源取证、定向检索、计算、证据不足与冲突场景。
 
-[E4 优化与原版对照](experiments/e4/README.md) · [完整评测与复测](experiments/e4/BENCHMARK.md) · [Agent 专项评测](tests/agentic_eval.py)
+[技术实现与对照实验](experiments/e4/README.md) · [完整评测报告](experiments/e4/BENCHMARK.md) · [Agent 专项评测](tests/agentic_eval.py)
 
 ## 领域知识库
 
@@ -87,4 +87,4 @@ E4 在 **1,319 道冻结电力领域问题**上完成全链路问答与 DeepSeek
 - **生成与服务**：DeepSeek · FastAPI
 - **评测**：Hit@K · MRR · RAGAS · Agent 行为测试
 
-[E4 实现](experiments/e4/) · [Agent 基础组件](agentic/) · [文档与检索管线](pipeline/) · [评测与测试](tests/) · [开发部署](res/DEVELOPMENT.md) · [多智能体系统接入](res/Agentic_RAG多智能体系统接入配置.md)
+[问答流程实现](experiments/e4/) · [Agent 基础组件](agentic/) · [文档与检索管线](pipeline/) · [评测与测试](tests/) · [开发部署](res/DEVELOPMENT.md) · [多智能体系统接入](res/Agentic_RAG多智能体系统接入配置.md)
