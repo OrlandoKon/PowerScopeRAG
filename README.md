@@ -266,3 +266,5 @@ systemctl stop powerscoperag
 模型 Key 仅通过本机环境变量或受限的环境文件配置，不提交 `.env`、`key.md`、私钥或密钥备份。排查服务配置时不要直接输出完整的环境变量，以免密钥进入终端和工具历史。
 
 删除仓库文件或添加 `.gitignore` 不会清除 Git 历史中的密钥；已提交过的 Key 应先在提供方撤销，再单独安排历史清理。
+
+[E4 优化说明、原版对比测试与结论](experiments/e4/README.md)
