@@ -86,4 +86,4 @@ For benchmark reproduction, pass the original question ID with `--question-id` a
 
 Use `--questions-jsonl` in place of the positional question to process ordered rows containing `id` and `question`. The process emits a JSONL result for each row and retains its D7 caches across questions.
 
-The frozen upstream base is `d8854ba7dbf081a3715052247cc4c55f087ae597`. The E4 implementation was added in `f679acc46d0ab7b869023e531e93a32438dada9a`.
+The frozen upstream base is `d8854ba7dbf081a3715052247cc4c55f087ae597`. The E4 implementation was added in `e52774306cdd5a80f6c7bc413152b75a9b6b183e`.
